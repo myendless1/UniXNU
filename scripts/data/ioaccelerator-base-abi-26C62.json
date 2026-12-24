@@ -1,0 +1,22 @@
+{
+ "kernelcache_sha256": "7e467fe71f477b9ccdb9aa6381f0531cf604d407d7df9cbdf69d4e95937b109e",
+ "collection_slide": "0x1f000000000",
+ "base_class": "IOAccelerator",
+ "metaclass": "0xfffffe000cc2ebb8",
+ "instance_bytes": 136,
+ "virtual_entries": 272,
+ "operational_overrides": [],
+ "metadata_overrides": [
+  0,
+  1,
+  7
+ ],
+ "libkern_entries": [
+  16
+ ],
+ "protected_compatible_constructor_aliases": [
+  "0xfffffe000aaf0920"
+ ],
+ "nondeleting_destructor": "0xfffffe000aaf0990",
+ "evidence": "26C62 IOGraphicsFamily IOAccelerator first vtable entry 0xfffffe00085cd508, 272 slots compared with IOService. C2, D2 and gMetaClass from KC symbols."
+}

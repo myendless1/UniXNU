@@ -54,7 +54,8 @@ DEFAULT_MESA_SRC = ROOT / '.cache/mesa-work'
 DEFAULT_WORK = ROOT / 'build/native-metal-v2-work'
 DEFAULT_SEED_CACHE_DIR = ROOT / 'build/native-metal-air-seed-macos27'
 DEFAULT_IOS_SEED_CACHE_DIR = ROOT / 'build/native-metal-air-seed-ios27'
-MACOS27_PROFILE = ROOT / 'profiles/os/macos-27.3-26C5035r/profile.toml'
+MACOS27_BUILD = os.environ.get('UNIXNU_IPSW_BUILD') or '26C5035r'
+MACOS27_PROFILE = Path(os.environ.get('UNIXNU_ROOT') or ROOT) / f'profiles/os/macos-27.3-{MACOS27_BUILD}/profile.toml'
 EXPECTED_MESA_COMMIT = '85fda3b36405bcaea8bffc64aa4f2651dc90770d'
 TRIPLE = 'arm64e-apple-macos27.0'
 RUST_TRIPLE = 'arm64e-apple-darwin'
@@ -493,10 +494,14 @@ def resolve_macos27_os_root(explicit_os_root: Path | None):
     """Yield a read-only macOS 27.3 OS root (explicit path, existing read-only mount, or cached IPSW DMG), or None."""
     if explicit_os_root is not None:
         require(explicit_os_root.is_dir(), f'--os-root directory not found: {explicit_os_root}')
+        if MACOS27_BUILD in ('26C5035r', '26C62') and os.environ.get('UNIXNU_IPSW_BUILD'):
+            require(_macos27_root_build_version(explicit_os_root) == MACOS27_BUILD,
+                    f'OS volume does not match requested build {MACOS27_BUILD}')
         yield explicit_os_root
         return
 
-    expected_build = '26C5035r'
+    expected_build = MACOS27_BUILD
+    require(MACOS27_PROFILE.is_file(), f'Missing macOS profile: {MACOS27_PROFILE}')
     expected_sha = ''
     if MACOS27_PROFILE.is_file():
         prof = tomllib.loads(MACOS27_PROFILE.read_text())

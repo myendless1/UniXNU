@@ -130,11 +130,13 @@ def build_plugin(target, pagesize=None):
     return ROOT / 'build' / {'ios27': 'adreno-metal-plugin27', 'macos27': 'adreno-metal-plugin-macos27'}.get(target, 'adreno-metal-plugin')
 
 
-def build_native_plugin(target='macos27', pagesize=None):
+def build_native_plugin(target='macos27', pagesize=None, build=None, os_root=None):
     pagesize = resolve_pagesize({'page_size': pagesize} if pagesize is not None else None)
     out_dir = ROOT / f'build/native-metal-plugin-{target}'
     script('build-native-metal-plugin.py', '--target', target,
-           '--out', out_dir / 'NativeAdrenoMetal.bundle', '--pagesize', str(pagesize))
+           '--out', out_dir / 'NativeAdrenoMetal.bundle', '--pagesize', str(pagesize),
+           *(['--os-root', os_root] if target == 'macos27' and os_root else []),
+           env=dict(os.environ, UNIXNU_IPSW_BUILD=build) if build else None)
     return out_dir
 
 
@@ -458,7 +460,7 @@ def main():
                         raise SystemExit(f'unsupported gpu_backend: {gpu_backend}')
                     prime_list = (make_prime_list(request, work, mount)
                                   if request['target'] == 'macos27' and gpu_backend == 'm2v' else None)
-                    plugin = (build_native_plugin(request['target'], pagesize=pagesize)
+                    plugin = (build_native_plugin(request['target'], pagesize=pagesize, build=request.get('build'), os_root=mount)
                               if request['target'] in ('macos27', 'ios27') and gpu_backend == 'native'
                               else build_plugin(request['target'], pagesize=pagesize))
                     extra = []
