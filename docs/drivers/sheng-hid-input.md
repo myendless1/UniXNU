@@ -17,6 +17,8 @@ The implementation uses board touch/input state and the selected `IOHIDFamily` A
 
 On macOS a separate touch screen service observes IOHIDEventDriver publication through IOKit. A failed report schedules a retry.
 
+On macOS the digitizer skips consecutive identical delivered contact sets. Movement, changes in contact order, releases and retries still produce reports. Active slots reflect the last successful submission.
+
 ## Integration
 
 The catalog records implementation scope, hardware and OS requirements, board dependencies, revision, build stage, outputs, and runtime identifiers. The selected profile orders build commands by dependency.

@@ -115,6 +115,8 @@ Linux 提供协议和流生命周期参考。使用选定 XNU 的接口实现其
 
 ## 4. 实现电池状态上报 {#battery}
 
+在 sheng 的 macOS 26C62 上，检查 `ShengBattery` 下是否只有一个 `AppleSmartBatteryPack` 子节点，数值型 `ID` 应为 0。完整刷新后对照父子节点的 `Serial` 和 `BatteryData`。序列号仅标识逻辑电池包。还需上机检查 `powerd` 能否保存电池健康数据。
+
 | 源码 | 用途 |
 | --- | --- |
 | [ShengBattmgr.h](https://github.com/UniXNU/UniXNU-sheng/blob/main/package/ShengBattmgr.h)、[ShengBattmgr.c](https://github.com/UniXNU/UniXNU-sheng/blob/main/package/ShengBattmgr.c) | 请求/响应格式、刷新状态机和单位转换 |

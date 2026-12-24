@@ -55,6 +55,8 @@ Audio stream graphs (AudioReach/GPR, CS35L43 HALO DSP amplifiers, WCD938x SoundW
 
 ## 4. Battery and charging {#battery}
 
+On sheng with macOS 26C62, check for one `AppleSmartBatteryPack` child with numeric `ID` 0 below `ShengBattery`. Compare the child’s `Serial` and `BatteryData` with the parent after a full refresh. The serial identifies the logical pack only. Verify battery health persistence separately in the `powerd` log. This change still needs a device boot.
+
 | Source | Purpose |
 | --- | --- |
 | [ShengBattmgr.h](https://github.com/UniXNU/UniXNU-sheng/blob/main/package/ShengBattmgr.h), [ShengBattmgr.c](https://github.com/UniXNU/UniXNU-sheng/blob/main/package/ShengBattmgr.c) | Request/response format, refresh state machine, `smart_chg` bypass, and unit conversion |
