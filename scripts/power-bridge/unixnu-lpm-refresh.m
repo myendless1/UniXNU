@@ -354,11 +354,10 @@ static void apply_refresh_for_lpm(lpm_refresh_ctx_t *ctx, const char *trigger) {
         return;
     }
 
+    // Do not call CGConfigureDisplayFadeEffect: macOS 27.3 WindowServer unconditionally rejects
+    // config opcode 4 with kCGErrorNotImplemented (1006), aborting the entire mode transaction.
     CGDisplayConfigRef cfg = NULL;
     CGError r1 = CGBeginDisplayConfiguration(&cfg);
-    if (r1 == kCGErrorSuccess) {
-        CGConfigureDisplayFadeEffect(cfg, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    }
     CGError r2 = (r1 == kCGErrorSuccess) ? CGConfigureDisplayWithDisplayMode(cfg, display, best, NULL)
                                          : kCGErrorFailure;
     CGError r3 = kCGErrorFailure;
@@ -378,14 +377,22 @@ static void apply_refresh_for_lpm(lpm_refresh_ctx_t *ctx, const char *trigger) {
                 ctx->ds_set(display, nudge);
                 ctx->ds_set(display, saved_b);
             }
+            usleep(400000);
+            if (ctx->brightness_gen == my_gen) {
+                ctx->ds_set(display, nudge);
+                ctx->ds_set(display, saved_b);
+            }
         } else {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC),
-                           dispatch_get_main_queue(), ^{
-                if (g_ctx.brightness_gen == my_gen && g_ctx.ds_set) {
-                    g_ctx.ds_set(display, nudge);
-                    g_ctx.ds_set(display, saved_b);
-                }
-            });
+            const int64_t delays_ms[] = {200, 600};
+            for (size_t i = 0; i < sizeof(delays_ms) / sizeof(delays_ms[0]); ++i) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delays_ms[i] * NSEC_PER_MSEC),
+                               dispatch_get_main_queue(), ^{
+                    if (g_ctx.brightness_gen == my_gen && g_ctx.ds_set) {
+                        g_ctx.ds_set(display, nudge);
+                        g_ctx.ds_set(display, saved_b);
+                    }
+                });
+            }
         }
     }
 
