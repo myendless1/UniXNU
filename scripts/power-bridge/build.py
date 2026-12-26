@@ -29,83 +29,86 @@ def main() -> None:
     out = args.output.resolve()
     (out / "bin").mkdir(parents=True, exist_ok=True)
     (out / "daemons").mkdir(parents=True, exist_ok=True)
+    (out / "agents").mkdir(parents=True, exist_ok=True)
 
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
-    binary = out / "bin/unixnu-power-bridge"
 
-    cmd = [
-        "xcrun",
-        "--sdk",
-        "macosx",
-        "clang",
-        "-isysroot",
-        sdk,
-        "-fobjc-arc",
-        "-fstack-protector-strong",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-        "-Wl,-fatal_warnings",
-    ]
-    if args.target == "macos27":
-        cmd.extend(["-target", "arm64e-apple-macos27.0", "-Wl,-no_inits"])
-    if args.asan:
-        cmd.extend(["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
-    else:
-        cmd.append("-O2")
-        if args.target == "host":
-            cmd.append("-Wl,-no_inits")
-
-    cmd.extend(
-        [
-            "-framework",
-            "Foundation",
-            "-framework",
-            "CoreFoundation",
-            "-framework",
-            "IOKit",
-            "-framework",
-            "SystemConfiguration",
-            str(ROOT / "unixnu-power-bridge.m"),
-            "-o",
-            str(binary),
+    def compile_and_sign(name: str, src_name: str, frameworks: list[str]) -> tuple[Path, str, str]:
+        binary = out / "bin" / name
+        cmd = [
+            "xcrun",
+            "--sdk",
+            "macosx",
+            "clang",
+            "-isysroot",
+            sdk,
+            "-fobjc-arc",
+            "-fstack-protector-strong",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wl,-fatal_warnings",
         ]
+        if args.target == "macos27":
+            cmd.extend(["-target", "arm64e-apple-macos27.0", "-Wl,-no_inits"])
+        if args.asan:
+            cmd.extend(["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
+        else:
+            cmd.append("-O2")
+            if args.target == "host":
+                cmd.append("-Wl,-no_inits")
+        for fw in frameworks:
+            cmd.extend(["-framework", fw])
+        cmd.extend([str(ROOT / src_name), "-o", str(binary)])
+        subprocess.run(cmd, check=True)
+
+        archs = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).strip()
+        if args.target == "macos27" and archs != "arm64e":
+            raise SystemExit(f"expected arm64e binary for {name}, got: {archs}")
+
+        if not args.asan:
+            otool = subprocess.check_output(["otool", "-l", str(binary)], text=True)
+            if "__mod_init_func" in otool:
+                raise SystemExit(f"{name} unexpectedly contains __mod_init_func")
+
+        subprocess.run(
+            [
+                "codesign",
+                "--force",
+                "--sign",
+                "-",
+                "--pagesize",
+                str(args.pagesize),
+                "--identifier",
+                f"org.unixnu.{name.removeprefix('unixnu-')}",
+                str(binary),
+            ],
+            check=True,
+        )
+        subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
+        detail = subprocess.run(
+            ["codesign", "--display", "--verbose=4", str(binary)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stderr
+        match = re.search(r"^CDHash=([0-9a-f]{40})$", detail, re.M)
+        if not match:
+            raise SystemExit(f"signed {name} has no CDHash")
+        return binary, archs, match[1]
+
+    binary, archs, pb_cdhash = compile_and_sign(
+        "unixnu-power-bridge",
+        "unixnu-power-bridge.m",
+        ["Foundation", "CoreFoundation", "IOKit", "SystemConfiguration"],
     )
-    subprocess.run(cmd, check=True)
-
-    archs = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).strip()
-    if args.target == "macos27" and archs != "arm64e":
-        raise SystemExit(f"expected arm64e binary, got: {archs}")
-
-    if not args.asan:
-        otool = subprocess.check_output(["otool", "-l", str(binary)], text=True)
-        if "__mod_init_func" in otool:
-            raise SystemExit("unixnu-power-bridge unexpectedly contains __mod_init_func")
-
-    subprocess.run(
-        [
-            "codesign",
-            "--force",
-            "--sign",
-            "-",
-            "--pagesize",
-            str(args.pagesize),
-            "--identifier",
-            "org.unixnu.power-bridge",
-            str(binary),
-        ],
-        check=True,
+    lpm_binary, lpm_archs, lpm_cdhash = compile_and_sign(
+        "unixnu-lpm-refresh",
+        "unixnu-lpm-refresh.m",
+        ["Foundation", "CoreFoundation", "CoreGraphics"],
     )
-    subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
-    detail = subprocess.run(
-        ["codesign", "--display", "--verbose=4", str(binary)],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stderr
-    match = re.search(r"^CDHash=([0-9a-f]{40})$", detail, re.M)
-    if not match:
-        raise SystemExit("signed unixnu-power-bridge has no CDHash")
+    if lpm_archs != archs:
+        raise SystemExit(f"architecture mismatch: {archs} vs {lpm_archs}")
 
     plist_src = ROOT / "org.unixnu.power-bridge.plist"
     plist_dst = out / "daemons/org.unixnu.power-bridge.plist"
@@ -115,16 +118,29 @@ def main() -> None:
     shutil.copy2(plist_src, plist_dst)
     plist_dst.chmod(0o644)
 
+    agent_src = ROOT / "org.unixnu.lpm-refresh.plist"
+    agent_dst = out / "agents/org.unixnu.lpm-refresh.plist"
+    agent_data = plistlib.loads(agent_src.read_bytes())
+    if agent_data.get("Label") != "org.unixnu.lpm-refresh":
+        raise SystemExit(f"unexpected LaunchAgent label: {agent_data.get('Label')!r}")
+    if agent_data.get("LimitLoadToSessionType") != "Aqua":
+        raise SystemExit("LaunchAgent org.unixnu.lpm-refresh must set LimitLoadToSessionType=Aqua")
+    shutil.copy2(agent_src, agent_dst)
+    agent_dst.chmod(0o644)
+
     report = {
         "built": True,
         "target": args.target,
         "arch": archs,
         "asan": args.asan,
         "page_size": args.pagesize,
-        "cdhash": match[1],
+        "cdhash": pb_cdhash,
+        "lpm_refresh_cdhash": lpm_cdhash,
         "files": {
             "bin/unixnu-power-bridge": hashlib.sha256(binary.read_bytes()).hexdigest(),
             "daemons/org.unixnu.power-bridge.plist": hashlib.sha256(plist_dst.read_bytes()).hexdigest(),
+            "bin/unixnu-lpm-refresh": hashlib.sha256(lpm_binary.read_bytes()).hexdigest(),
+            "agents/org.unixnu.lpm-refresh.plist": hashlib.sha256(agent_dst.read_bytes()).hexdigest(),
         },
     }
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

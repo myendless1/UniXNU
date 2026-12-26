@@ -427,7 +427,8 @@ def build_power_bridge_runtime(addon, work, out, target='macos27', pagesize=None
     report = json.loads((power_bridge / 'report.json').read_text())
     candidate = work / 'power-bridge-addon.bin'
     script('addon-add-dir.py', addon, candidate, 'bin', power_bridge / 'bin',
-           'Library/LaunchDaemons', power_bridge / 'daemons')
+           'Library/LaunchDaemons', power_bridge / 'daemons',
+           'Library/LaunchAgents', power_bridge / 'agents')
     staged = out / 'power-bridge-addon.bin'
     candidate.replace(staged)
     (out / 'power-bridge.json').write_bytes((power_bridge / 'report.json').read_bytes())
