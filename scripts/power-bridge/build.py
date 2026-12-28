@@ -110,6 +110,14 @@ def main() -> None:
     if lpm_archs != archs:
         raise SystemExit(f"architecture mismatch: {archs} vs {lpm_archs}")
 
+    rot_binary, rot_archs, rot_cdhash = compile_and_sign(
+        "unixnu-auto-rotate",
+        "unixnu-auto-rotate.m",
+        ["Foundation", "CoreFoundation", "CoreGraphics", "IOKit"],
+    )
+    if rot_archs != archs:
+        raise SystemExit(f"architecture mismatch: {archs} vs {rot_archs}")
+
     plist_src = ROOT / "org.unixnu.power-bridge.plist"
     plist_dst = out / "daemons/org.unixnu.power-bridge.plist"
     plist_data = plistlib.loads(plist_src.read_bytes())
@@ -128,6 +136,16 @@ def main() -> None:
     shutil.copy2(agent_src, agent_dst)
     agent_dst.chmod(0o644)
 
+    rot_agent_src = ROOT / "org.unixnu.auto-rotate.plist"
+    rot_agent_dst = out / "agents/org.unixnu.auto-rotate.plist"
+    rot_agent_data = plistlib.loads(rot_agent_src.read_bytes())
+    if rot_agent_data.get("Label") != "org.unixnu.auto-rotate":
+        raise SystemExit(f"unexpected LaunchAgent label: {rot_agent_data.get('Label')!r}")
+    if rot_agent_data.get("LimitLoadToSessionType") != "Aqua":
+        raise SystemExit("LaunchAgent org.unixnu.auto-rotate must set LimitLoadToSessionType=Aqua")
+    shutil.copy2(rot_agent_src, rot_agent_dst)
+    rot_agent_dst.chmod(0o644)
+
     report = {
         "built": True,
         "target": args.target,
@@ -136,11 +154,14 @@ def main() -> None:
         "page_size": args.pagesize,
         "cdhash": pb_cdhash,
         "lpm_refresh_cdhash": lpm_cdhash,
+        "auto_rotate_cdhash": rot_cdhash,
         "files": {
             "bin/unixnu-power-bridge": hashlib.sha256(binary.read_bytes()).hexdigest(),
             "daemons/org.unixnu.power-bridge.plist": hashlib.sha256(plist_dst.read_bytes()).hexdigest(),
             "bin/unixnu-lpm-refresh": hashlib.sha256(lpm_binary.read_bytes()).hexdigest(),
             "agents/org.unixnu.lpm-refresh.plist": hashlib.sha256(agent_dst.read_bytes()).hexdigest(),
+            "bin/unixnu-auto-rotate": hashlib.sha256(rot_binary.read_bytes()).hexdigest(),
+            "agents/org.unixnu.auto-rotate.plist": hashlib.sha256(rot_agent_dst.read_bytes()).hexdigest(),
         },
     }
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
