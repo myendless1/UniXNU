@@ -55,7 +55,7 @@ sys.path.insert(0, str(ROOT / 'drivers/DarwinBoot/Test'))
 import packed_ramdisk  # noqa: E402
 
 TEMPLATE = 'System/Library/Templates/Data'
-KEEP = ('private/', 'Users/', 'Library/Preferences/', 'Library/Keychains/')
+KEEP = ('private/', 'Users/', 'Library/Preferences/', 'Library/Keychains/', 'Library/Application Support/Apple/Remote Desktop/')
 DSLOCAL = 'private/var/db/dslocal/nodes/Default'
 SETUP_SKIP = 'Library/Managed Preferences/com.apple.SetupAssistant.managed.plist'
 LOGINWINDOW_PREFS = 'Library/Preferences/com.apple.loginwindow.plist'
@@ -67,7 +67,15 @@ SETUP_SKIP_ITEMS = ['Accessibility', 'AdditionalPrivacySettings', 'Appearance', 
                     'DisplayTone', 'EnableLockdownMode', 'FileVault', 'iCloudDiagnostics', 'iCloudStorage', 'Intelligence', 'Location',
                     'OSShowcase', 'Privacy', 'Restore', 'Safety', 'ScreenTime', 'Siri', 'SoftwareUpdate', 'TermsOfAddress', 'TextSize',
                     'TOS', 'TouchIDPrompt', 'UnlockWithWatch', 'Wallpaper', 'Welcome']
-READONLY = ('Library/Apple', 'Library/Application Support/Apple', 'Library/Documentation', 'Library/WebServer')
+READONLY = (
+    'Library/Apple',
+    'Library/Application Support/Apple/Automator',
+    'Library/Application Support/Apple/BezelServices',
+    'Library/Application Support/Apple/Grapher',
+    'Library/Application Support/Apple/Photos',
+    'Library/Documentation',
+    'Library/WebServer',
+)
 
 
 def main():

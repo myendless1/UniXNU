@@ -113,6 +113,10 @@
 "lp-sip1" = 1
 
 
+["adt"."arm-io"."string"]
+"compatible" = "arm-io,vmapple"
+
+
 # ACMKernelUtils::useSEPDevice() checks boot-arg acm_fastsim first and /defaults/insecure_hpr second; setting 1 selects
 # AppleCredentialManager's built-in in-kernel credential engine (KE[0]) on boards without Apple SEP hardware.
 ["adt"."defaults"]

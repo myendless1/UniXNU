@@ -390,6 +390,120 @@ def securetoken_disable_job():
     return dict(Label='org.unixnu.securetoken-disable', RunAtLoad=True, ProgramArguments=['/bin/sh', '-c', command])
 
 
+def remote_desktop_dir_job():
+    """Replace a read-only template symlink at /Library/Application Support/Apple with a real directory.
+
+    Older macOS Data seeds linked the entire /Library/Application Support/Apple directory to the
+    read-only System template, causing Remote Management (kickstart / System Settings) to fail with
+    Read-only file system when writing Remote Desktop/RemoteManagement.launchd. Keeps large sibling
+    subdirectories symlinked to the System template and makes Remote Desktop writable on Data.
+    """
+    command = (
+        'DST="/Library/Application Support/Apple"\n'
+        'TPL="/System/Library/Templates/Data/Library/Application Support/Apple"\n'
+        '[ -L "$DST" ] || exit 0\n'
+        '[ -d "$TPL" ] || exit 0\n'
+        'rm -f "$DST" || exit 0\n'
+        'mkdir -p "$DST/Remote Desktop" || exit 0\n'
+        'for entry in "$TPL"/*; do\n'
+        '    [ -e "$entry" ] || [ -L "$entry" ] || continue\n'
+        '    name="$(/usr/bin/basename "$entry")"\n'
+        '    [ "$name" = "Remote Desktop" ] && continue\n'
+        '    /bin/ln -s "$entry" "$DST/$name" >/dev/null 2>&1 || true\n'
+        'done\n'
+        'if [ -f "$TPL/Remote Desktop/Notify" ] && [ ! -e "$DST/Remote Desktop/Notify" ]; then\n'
+        '    /bin/cp -p "$TPL/Remote Desktop/Notify" "$DST/Remote Desktop/Notify" >/dev/null 2>&1 || true\n'
+        'fi\n'
+        'exit 0'
+    )
+    return dict(Label='org.unixnu.remote-desktop-dir', RunAtLoad=True, ProgramArguments=['/bin/sh', '-c', command])
+
+
+def clock_defaults_job():
+    """Set Asia/Shanghai timezone and domestic NTP defaults on first boot and sync clock at boot.
+
+    Non-Apple Wi-Fi lacks CoreLocation timezone updates, and skipped Setup Assistant leaves the
+    system in Cupertino time, which breaks Apple ID / Anisette / TLS auth. Opt out on a device by
+    creating /private/var/db/.unixnu-clock-defaults-disable.
+    """
+    command = (
+        '[ -f /private/var/db/.unixnu-clock-defaults-disable ] && exit 0\n'
+        'if [ ! -f /private/var/db/.unixnu-clock-defaults-done ]; then\n'
+        '    /usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool false >/dev/null 2>&1 || true\n'
+        '    for attempt in 1 2 3 4 5; do\n'
+        '        /usr/sbin/systemsetup -settimezone Asia/Shanghai >/dev/null 2>&1 && break\n'
+        '        /bin/sleep 2\n'
+        '    done\n'
+        '    /usr/sbin/systemsetup -setnetworktimeserver ntp.aliyun.com >/dev/null 2>&1 || true\n'
+        '    /usr/sbin/systemsetup -setusingnetworktime on >/dev/null 2>&1 || true\n'
+        '    /usr/bin/touch /private/var/db/.unixnu-clock-defaults-done >/dev/null 2>&1 || true\n'
+        'fi\n'
+        'for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do\n'
+        '    if /usr/bin/sntp -sS -t 4 ntp.aliyun.com >/dev/null 2>&1 || /usr/bin/sntp -sS -t 4 time.apple.com >/dev/null 2>&1; then\n'
+        '        /usr/bin/killall timed >/dev/null 2>&1 || true\n'
+        '        exit 0\n'
+        '    fi\n'
+        '    /bin/sleep 5\n'
+        'done\n'
+        'exit 0'
+    )
+    return dict(Label='org.unixnu.clock-defaults', RunAtLoad=True, ProgramArguments=['/bin/sh', '-c', command])
+
+
+def power_defaults_job():
+    """Apply Option A first-boot pmset power defaults once per Data volume.
+
+    Battery enables Low Power Mode (60 Hz + Cortex-X3 parked), disables Power Nap, and sleeps the
+    display after 1 minute. AC power leaves Low Power Mode off (120 Hz + Cortex-X3 active), disables
+    Power Nap, and sleeps the display after 5 minutes. Opt out on a device by creating
+    /private/var/db/.unixnu-power-defaults-disable.
+    """
+    command = (
+        '[ -f /private/var/db/.unixnu-power-defaults-disable ] && exit 0\n'
+        '[ -f /private/var/db/.unixnu-power-defaults-done ] && exit 0\n'
+        'for attempt in 1 2 3 4 5; do\n'
+        '    if /usr/bin/pmset -b lowpowermode 1 powernap 0 displaysleep 1 >/dev/null 2>&1 && \\\n'
+        '       /usr/bin/pmset -c lowpowermode 0 powernap 0 displaysleep 5 >/dev/null 2>&1; then\n'
+        '        /usr/bin/touch /private/var/db/.unixnu-power-defaults-done >/dev/null 2>&1 || true\n'
+        '        exit 0\n'
+        '    fi\n'
+        '    /bin/sleep 2\n'
+        'done\n'
+        'exit 0'
+    )
+    return dict(Label='org.unixnu.power-defaults', RunAtLoad=True, ProgramArguments=['/bin/sh', '-c', command])
+
+
+def ui_defaults_job():
+    """Apply first-login macOS 27 UI defaults to reduce GPU load and Safari download popover hangs.
+
+    Enables Reduce Transparency and Reduce Motion, trims redundant Window/Dock animations, and
+    disables Safari AutoOpenSafeDownloads once per user. Opt out on a device by creating
+    /private/var/db/.unixnu-ui-defaults-disable.
+    """
+    command = (
+        '[ -f /private/var/db/.unixnu-ui-defaults-disable ] && exit 0\n'
+        '[ -n "${HOME:-}" ] || exit 0\n'
+        'STAMP="$HOME/Library/Preferences/.unixnu-ui-defaults-v1"\n'
+        '[ -f "$STAMP" ] && exit 0\n'
+        '/bin/mkdir -p "$HOME/Library/Preferences" >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.universalaccess reduceTransparency -bool true >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.universalaccess reduceMotion -bool true >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -int 1 >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.Accessibility ReduceMotionEnabled -int 1 >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.dock launchanim -bool false >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.dock expose-animation-duration -float 0.1 >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.dock mineffect -string scale >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write com.apple.Safari AutoOpenSafeDownloads -bool false >/dev/null 2>&1 || true\n'
+        '/usr/bin/touch "$STAMP" >/dev/null 2>&1 || true\n'
+        '/usr/bin/killall Dock >/dev/null 2>&1 || true\n'
+        'exit 0'
+    )
+    return dict(Label='org.unixnu.ui-defaults', RunAtLoad=True, LimitLoadToSessionType='Aqua',
+                ProgramArguments=['/bin/sh', '-c', command])
+
+
 def airplay_sw_encoder_prefs():
     """System preferences for AirPlay mirroring sender & receiver on macOS boards without Apple AVE / 4:4:4 HEVC HW decode.
 
@@ -773,10 +887,24 @@ def main():
                     plistlib.dumps(icon_cache_job(), fmt=plistlib.FMT_XML))
             (jobs / 'org.unixnu.securetoken-disable.plist').write_bytes(
                 plistlib.dumps(securetoken_disable_job(), fmt=plistlib.FMT_XML))
+            (jobs / 'org.unixnu.remote-desktop-dir.plist').write_bytes(
+                plistlib.dumps(remote_desktop_dir_job(), fmt=plistlib.FMT_XML))
+            if request.get('clock_defaults', True):
+                (jobs / 'org.unixnu.clock-defaults.plist').write_bytes(
+                    plistlib.dumps(clock_defaults_job(), fmt=plistlib.FMT_XML))
+            if request.get('power_defaults', True):
+                (jobs / 'org.unixnu.power-defaults.plist').write_bytes(
+                    plistlib.dumps(power_defaults_job(), fmt=plistlib.FMT_XML))
             if request.get('spotlight_off', True):
                 (jobs / 'org.unixnu.spotlight-off.plist').write_bytes(
                     plistlib.dumps(spotlight_off_job(), fmt=plistlib.FMT_XML))
             directories = ['Library/LaunchDaemons', jobs]
+            if request.get('ui_defaults', True):
+                agents = work / 'desktop-agents'
+                agents.mkdir()
+                (agents / 'org.unixnu.ui-defaults.plist').write_bytes(
+                    plistlib.dumps(ui_defaults_job(), fmt=plistlib.FMT_XML))
+                directories += ['Library/LaunchAgents', agents]
             manual = work / 'desktop-share'
             manual.mkdir()
             (manual / 'manual-session').write_text('0\n' if test_scripts else '1\n')
