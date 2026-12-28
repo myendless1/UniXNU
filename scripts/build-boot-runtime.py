@@ -451,20 +451,20 @@ def clock_defaults_job():
 
 
 def power_defaults_job():
-    """Apply Option A first-boot pmset power defaults once per Data volume.
+    """Apply first-boot pmset power defaults once per Data volume (v2: decoupled from 60 Hz).
 
-    Battery enables Low Power Mode (60 Hz + Cortex-X3 parked), disables Power Nap, and sleeps the
-    display after 1 minute. AC power leaves Low Power Mode off (120 Hz + Cortex-X3 active), disables
-    Power Nap, and sleeps the display after 5 minutes. Opt out on a device by creating
+    Both battery and AC power leave Low Power Mode off so Cortex-X3, full middle-core clocks,
+    and DDR Tier 2 stay available; 60 Hz is handled independently by unixnu-lpm-refresh.
+    Power Nap stays off and display sleep stays 1m (battery) / 5m (AC). Opt out by creating
     /private/var/db/.unixnu-power-defaults-disable.
     """
     command = (
         '[ -f /private/var/db/.unixnu-power-defaults-disable ] && exit 0\n'
-        '[ -f /private/var/db/.unixnu-power-defaults-done ] && exit 0\n'
+        '[ -f /private/var/db/.unixnu-power-defaults-v2 ] && exit 0\n'
         'for attempt in 1 2 3 4 5; do\n'
-        '    if /usr/bin/pmset -b lowpowermode 1 powernap 0 displaysleep 1 >/dev/null 2>&1 && \\\n'
+        '    if /usr/bin/pmset -b lowpowermode 0 powernap 0 displaysleep 1 >/dev/null 2>&1 && \\\n'
         '       /usr/bin/pmset -c lowpowermode 0 powernap 0 displaysleep 5 >/dev/null 2>&1; then\n'
-        '        /usr/bin/touch /private/var/db/.unixnu-power-defaults-done >/dev/null 2>&1 || true\n'
+        '        /usr/bin/touch /private/var/db/.unixnu-power-defaults-v2 >/dev/null 2>&1 || true\n'
         '        exit 0\n'
         '    fi\n'
         '    /bin/sleep 2\n'

@@ -118,6 +118,22 @@ def main() -> None:
     if rot_archs != archs:
         raise SystemExit(f"architecture mismatch: {archs} vs {rot_archs}")
 
+    perfd_binary, perfd_archs, perfd_cdhash = compile_and_sign(
+        "unixnu-perfd",
+        "unixnu-perfd.m",
+        ["Foundation"],
+    )
+    if perfd_archs != archs:
+        raise SystemExit(f"architecture mismatch: {archs} vs {perfd_archs}")
+
+    perf_binary, perf_archs, perf_cdhash = compile_and_sign(
+        "unixnu-perf",
+        "unixnu-perf.m",
+        ["Foundation"],
+    )
+    if perf_archs != archs:
+        raise SystemExit(f"architecture mismatch: {archs} vs {perf_archs}")
+
     plist_src = ROOT / "org.unixnu.power-bridge.plist"
     plist_dst = out / "daemons/org.unixnu.power-bridge.plist"
     plist_data = plistlib.loads(plist_src.read_bytes())
@@ -125,6 +141,14 @@ def main() -> None:
         raise SystemExit(f"unexpected LaunchDaemon label: {plist_data.get('Label')!r}")
     shutil.copy2(plist_src, plist_dst)
     plist_dst.chmod(0o644)
+
+    perf_plist_src = ROOT / "org.unixnu.perf-control.plist"
+    perf_plist_dst = out / "daemons/org.unixnu.perf-control.plist"
+    perf_plist_data = plistlib.loads(perf_plist_src.read_bytes())
+    if perf_plist_data.get("Label") != "org.unixnu.perf-control":
+        raise SystemExit(f"unexpected LaunchDaemon label: {perf_plist_data.get('Label')!r}")
+    shutil.copy2(perf_plist_src, perf_plist_dst)
+    perf_plist_dst.chmod(0o644)
 
     agent_src = ROOT / "org.unixnu.lpm-refresh.plist"
     agent_dst = out / "agents/org.unixnu.lpm-refresh.plist"
@@ -155,6 +179,8 @@ def main() -> None:
         "cdhash": pb_cdhash,
         "lpm_refresh_cdhash": lpm_cdhash,
         "auto_rotate_cdhash": rot_cdhash,
+        "perfd_cdhash": perfd_cdhash,
+        "perf_cdhash": perf_cdhash,
         "files": {
             "bin/unixnu-power-bridge": hashlib.sha256(binary.read_bytes()).hexdigest(),
             "daemons/org.unixnu.power-bridge.plist": hashlib.sha256(plist_dst.read_bytes()).hexdigest(),
@@ -162,6 +188,9 @@ def main() -> None:
             "agents/org.unixnu.lpm-refresh.plist": hashlib.sha256(agent_dst.read_bytes()).hexdigest(),
             "bin/unixnu-auto-rotate": hashlib.sha256(rot_binary.read_bytes()).hexdigest(),
             "agents/org.unixnu.auto-rotate.plist": hashlib.sha256(rot_agent_dst.read_bytes()).hexdigest(),
+            "bin/unixnu-perfd": hashlib.sha256(perfd_binary.read_bytes()).hexdigest(),
+            "daemons/org.unixnu.perf-control.plist": hashlib.sha256(perf_plist_dst.read_bytes()).hexdigest(),
+            "bin/unixnu-perf": hashlib.sha256(perf_binary.read_bytes()).hexdigest(),
         },
     }
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
