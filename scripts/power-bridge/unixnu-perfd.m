@@ -6,6 +6,7 @@
 #import <Foundation/Foundation.h>
 
 #include <errno.h>
+#include <notify.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,6 +21,9 @@
 #include <unistd.h>
 
 static const char kSocketPath[] = "/var/run/unixnu-perf.sock";
+static const char kRunDir[] = "/var/run/unixnu";
+static const char kRunRefreshStatePath[] = "/var/run/unixnu/refresh-state.json";
+static const char kRunAutoRotateStatePath[] = "/var/run/unixnu/auto-rotate-state.json";
 static const char kConfigPath[] = "/Library/Preferences/org.unixnu.perf-control.plist";
 static const char kRefreshStatePath[] = "/tmp/unixnu-refresh-state.json";
 static const char kAutoRotateStatePath[] = "/tmp/unixnu-auto-rotate-state.json";
@@ -424,9 +428,16 @@ static NSDictionary *build_status(void) {
     }
     out[@"clusters"] = clusters;
 
-    NSDictionary *refresh = read_json_file(kRefreshStatePath);
+    NSDictionary *refresh = read_json_file(kRunRefreshStatePath) ?: read_json_file(kRefreshStatePath);
+    NSDictionary *rotate = read_json_file(kRunAutoRotateStatePath) ?: read_json_file(kAutoRotateStatePath);
+    if (!refresh || !rotate) {
+        if (!refresh) (void)notify_post("org.unixnu.refresh-mode.changed");
+        if (!rotate) (void)notify_post("org.unixnu.auto-rotate.changed");
+        usleep(50000);
+        if (!refresh) refresh = read_json_file(kRunRefreshStatePath) ?: read_json_file(kRefreshStatePath);
+        if (!rotate) rotate = read_json_file(kRunAutoRotateStatePath) ?: read_json_file(kAutoRotateStatePath);
+    }
     out[@"refresh"] = refresh ?: @{};
-    NSDictionary *rotate = read_json_file(kAutoRotateStatePath);
     out[@"rotate"] = rotate ?: @{};
     return out;
 }
@@ -584,6 +595,9 @@ int main(int argc, const char *argv[]) {
         signal(SIGPIPE, SIG_IGN);
 
         restore_saved_config();
+
+        (void)mkdir(kRunDir, 01777);
+        (void)chmod(kRunDir, 01777);
 
         int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
         if (sfd < 0) {

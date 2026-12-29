@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 typedef int (*ds_get_brightness_fn)(CGDirectDisplayID, float *);
@@ -79,6 +80,7 @@ static const char kPowerModeNotify[] = "com.apple.system.powermanagement.powermo
 static const char kRefreshModeNotify[] = "org.unixnu.refresh-mode.changed";
 static const CFStringRef kRefreshDefaultsDomain = CFSTR("org.unixnu.refresh-rate");
 static const CFStringRef kRefreshModeKey = CFSTR("mode");
+static const char kRunRefreshStatePath[] = "/var/run/unixnu/refresh-state.json";
 static const char kRefreshStatePath[] = "/tmp/unixnu-refresh-state.json";
 static const char kDisplayServicesPath[] =
     "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices";
@@ -137,22 +139,36 @@ static void write_refresh_mode(const char *mode) {
     CFRelease(val);
 }
 
+static bool write_one_state_file(const char *path, const char *json, size_t n) {
+    char tmp[160];
+    int tn = snprintf(tmp, sizeof(tmp), "%s.tmp.%u", path, (unsigned)getpid());
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp)) return false;
+    FILE *fp = fopen(tmp, "w");
+    if (!fp) return false;
+    bool ok = (fwrite(json, 1, n, fp) == n);
+    if (fclose(fp) != 0) ok = false;
+    if (ok) {
+        (void)chmod(tmp, 0644);
+        if (rename(tmp, path) == 0) return true;
+    }
+    (void)unlink(tmp);
+    return false;
+}
+
 static void write_state_file(lpm_refresh_ctx_t *ctx, const char *mode, double hz, bool lpm, bool force) {
     int hz_int = (int)llround(hz);
     char json[128];
     int n = snprintf(json, sizeof(json), "{\"mode\":\"%s\",\"hz\":%d,\"lpm\":%d}\n",
                      is_valid_mode_str(mode) ? mode : "60", hz_int, lpm ? 1 : 0);
     if (n <= 0 || (size_t)n >= sizeof(json)) return;
-    if (!force && ctx && strcmp(ctx->last_state_json, json) == 0) return;
-    const char *tmp = "/tmp/unixnu-refresh-state.json.tmp";
-    FILE *fp = fopen(tmp, "w");
-    if (!fp) return;
-    bool ok = (fwrite(json, 1, (size_t)n, fp) == (size_t)n);
-    if (fclose(fp) != 0) ok = false;
-    if (ok && rename(tmp, kRefreshStatePath) == 0) {
-        if (ctx) strlcpy(ctx->last_state_json, json, sizeof(ctx->last_state_json));
-    } else {
-        unlink(tmp);
+    if (!force && ctx && strcmp(ctx->last_state_json, json) == 0 &&
+        access(kRunRefreshStatePath, F_OK) == 0 && access(kRefreshStatePath, F_OK) == 0) {
+        return;
+    }
+    bool ok_run = write_one_state_file(kRunRefreshStatePath, json, (size_t)n);
+    bool ok_tmp = write_one_state_file(kRefreshStatePath, json, (size_t)n);
+    if ((ok_run || ok_tmp) && ctx) {
+        strlcpy(ctx->last_state_json, json, sizeof(ctx->last_state_json));
     }
 }
 

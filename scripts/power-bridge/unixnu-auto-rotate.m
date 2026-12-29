@@ -32,6 +32,7 @@ typedef int (*ds_get_brightness_fn)(CGDirectDisplayID, float *);
 typedef int (*ds_set_brightness_fn)(CGDirectDisplayID, float);
 
 static const char kChangedNotify[] = "org.unixnu.auto-rotate.changed";
+static const char kRunStatePath[] = "/var/run/unixnu/auto-rotate-state.json";
 static const char kStatePath[] = "/tmp/unixnu-auto-rotate-state.json";
 static const char kSkyLightPath[] =
     "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
@@ -192,12 +193,12 @@ static int format_state_json(char *buf,
     return n;
 }
 
-static void write_state_file_atomic(const char *json, size_t len) {
-    if (!json || len == 0) {
+static void write_one_state_file_atomic(const char *path, const char *json, size_t len) {
+    if (!path || !json || len == 0) {
         return;
     }
-    char tmp_path[128];
-    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%u", kStatePath, (unsigned)getpid());
+    char tmp_path[160];
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%u", path, (unsigned)getpid());
     if (tn < 0 || (size_t)tn >= sizeof(tmp_path)) {
         return;
     }
@@ -223,12 +224,17 @@ static void write_state_file_atomic(const char *json, size_t len) {
     }
     if (ok) {
         (void)chmod(tmp_path, 0644);
-        if (rename(tmp_path, kStatePath) != 0) {
+        if (rename(tmp_path, path) != 0) {
             (void)unlink(tmp_path);
         }
     } else {
         (void)unlink(tmp_path);
     }
+}
+
+static void write_state_file_atomic(const char *json, size_t len) {
+    write_one_state_file_atomic(kRunStatePath, json, len);
+    write_one_state_file_atomic(kStatePath, json, len);
 }
 
 static void load_prefs(auto_rotate_prefs_t *prefs) {
@@ -492,7 +498,10 @@ static void publish_state_snapshot(auto_rotate_ctx_t *ctx,
 }
 
 static void read_existing_daemon_pid(auto_rotate_ctx_t *ctx) {
-    FILE *fp = fopen(kStatePath, "r");
+    FILE *fp = fopen(kRunStatePath, "r");
+    if (!fp) {
+        fp = fopen(kStatePath, "r");
+    }
     if (!fp) {
         return;
     }
