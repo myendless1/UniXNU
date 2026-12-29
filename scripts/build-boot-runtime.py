@@ -288,6 +288,37 @@ ICON_CACHE_FUNCTION = r"""restart_icon_services() {
     done
 }
 
+icon_cache_identity() (
+    build_file=$1
+    snap=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/.gpu-build.XXXXXXXX") || exit 1
+    trap '/bin/rm -f "$snap"' EXIT
+    /bin/cat -- "$build_file" > "$snap" || exit 1
+    /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("Foundation");
+        function run(argv) {
+            var d = $.NSData.dataWithContentsOfFile(argv[0]);
+            if (d.isNil()) throw new Error("read failed");
+            var s = $.NSString.alloc.initWithDataEncoding(d, $.NSUTF8StringEncoding);
+            if (s.isNil()) throw new Error("invalid utf8");
+            var raw = ObjC.unwrap(s);
+            if (raw.indexOf("\0") !== -1) throw new Error("raw nul");
+            var o = JSON.parse(raw);
+            if (o === null || typeof o !== "object" || Array.isArray(o)) throw new Error("not object");
+        }
+    ' -- "$snap" >/dev/null 2>&1 || exit 1
+    canonical=$(/usr/bin/jq -ceS '
+        if length != 1 or (.[0] | type) != "object" then error("expected single JSON object") else .[0] end
+        | . as $o
+        | ["driver","driver_rev","mesa_compiler_commit","build_mode","target","air_cache_tar_sha256"] as $keys
+        | if ($keys | any(. as $k | $o | has($k)))
+          then reduce $keys[] as $k ({}; if ($o | has($k)) then . + {($k): $o[$k]} else . end)
+          else $o
+          end
+    ' -s -- "$snap" 2>/dev/null) || exit 1
+    [ -n "$canonical" ] || exit 1
+    printf '%s\n' "$canonical" | /usr/bin/shasum -a 256
+)
+
 clear_stale_icon_caches() (
     root=$1
     build="$root/System/Library/Extensions/NativeAdrenoMetal.bundle/Contents/Resources/gpu-build.json"
@@ -295,7 +326,7 @@ clear_stale_icon_caches() (
     state="$root/private/var/db/unixnu"
     marker="$state/icon-cache-build"
     [ -f "$build" ] || exit 0
-    identity=$(/usr/bin/shasum -a 256 < "$build") || exit 1
+    identity=$(icon_cache_identity "$build") || exit 1
     [ "$identity" != "$(/bin/cat "$marker" 2>/dev/null)" ] || exit 0
     [ ! -d "$marker" ] || exit 1
     /bin/mkdir -p "$state" || exit 1
@@ -419,6 +450,171 @@ def remote_desktop_dir_job():
     return dict(Label='org.unixnu.remote-desktop-dir', RunAtLoad=True, ProgramArguments=['/bin/sh', '-c', command])
 
 
+def loginwindow_a11y_job():
+    """Keep auto-login unlocked across sleep/reboot and configure LoginWindow Accessibility Keyboard.
+
+    On a touch-only tablet without a physical keyboard:
+    - macOS sets autoLoginUserScreenLocked=true in com.apple.loginwindow.plist when the screen locks
+      (including before low-battery sleep), causing the next boot to auto-login straight into a locked
+      password prompt. Watching com.apple.loginwindow.plist clears autoLoginUserScreenLocked=false
+      immediately on write (before shutdown/battery drain) and at boot.
+    - macOS 27's UALoginWindowFeatureManager enables the LoginWindow Accessibility Keyboard via
+      {virtualKeyboardOnOff=1, AssistiveControlType=2, dwellEnabled=0} in root's universalaccess
+      prefs, /Library/Preferences/com.apple.universalaccess.plist, Preboot preferences (when present),
+      and com.apple.loginwindow.plist:accessibilitySettings.
+
+    Opt out via /private/var/db/.unixnu-loginwindow-a11y-disable or disable auto-login management
+    via /private/var/db/.unixnu-autologin-disable.
+    """
+    command = (
+        '[ -f /private/var/db/.unixnu-loginwindow-a11y-disable ] && exit 0\n'
+        'PB=/usr/libexec/PlistBuddy\n'
+        'LW=/Library/Preferences/com.apple.loginwindow.plist\n'
+        'UA=/Library/Preferences/com.apple.universalaccess.plist\n'
+        'ROOT_UA=/var/root/Library/Preferences/com.apple.universalaccess.plist\n'
+        'changed=0\n'
+        'lw_changed=0\n'
+        'if [ ! -f "$LW" ]; then\n'
+        '    /usr/bin/defaults write "$LW" SHOWFULLNAME -bool false >/dev/null 2>&1 || true\n'
+        '    lw_changed=1\n'
+        'fi\n'
+        'if ! "$PB" -c "Print :accessibilitySettings" "$LW" >/dev/null 2>&1; then\n'
+        '    "$PB" -c "Add :accessibilitySettings dict" "$LW" >/dev/null 2>&1 && lw_changed=1\n'
+        'fi\n'
+        'vk=$("$PB" -c "Print :accessibilitySettings:virtualKeyboardOnOff" "$LW" 2>/dev/null || true)\n'
+        'if [ "$vk" != "true" ]; then\n'
+        '    "$PB" -c "Set :accessibilitySettings:virtualKeyboardOnOff true" "$LW" >/dev/null 2>&1 || \\\n'
+        '        "$PB" -c "Add :accessibilitySettings:virtualKeyboardOnOff bool true" "$LW" >/dev/null 2>&1 || true\n'
+        '    lw_changed=1\n'
+        'fi\n'
+        'act=$("$PB" -c "Print :accessibilitySettings:AssistiveControlType" "$LW" 2>/dev/null || true)\n'
+        'if [ "$act" != "2" ]; then\n'
+        '    "$PB" -c "Set :accessibilitySettings:AssistiveControlType 2" "$LW" >/dev/null 2>&1 || \\\n'
+        '        "$PB" -c "Add :accessibilitySettings:AssistiveControlType integer 2" "$LW" >/dev/null 2>&1 || true\n'
+        '    lw_changed=1\n'
+        'fi\n'
+        'dw=$("$PB" -c "Print :accessibilitySettings:dwellEnabled" "$LW" 2>/dev/null || true)\n'
+        'if [ "$dw" != "false" ]; then\n'
+        '    "$PB" -c "Set :accessibilitySettings:dwellEnabled false" "$LW" >/dev/null 2>&1 || \\\n'
+        '        "$PB" -c "Add :accessibilitySettings:dwellEnabled bool false" "$LW" >/dev/null 2>&1 || true\n'
+        '    lw_changed=1\n'
+        'fi\n'
+        'if [ ! -f /private/var/db/.unixnu-autologin-disable ]; then\n'
+        '    locked=$("$PB" -c "Print :autoLoginUserScreenLocked" "$LW" 2>/dev/null || true)\n'
+        '    if [ "$locked" = "true" ]; then\n'
+        '        "$PB" -c "Set :autoLoginUserScreenLocked false" "$LW" >/dev/null 2>&1 || \\\n'
+        '            /usr/bin/defaults write "$LW" autoLoginUserScreenLocked -bool false >/dev/null 2>&1 || true\n'
+        '        lw_changed=1\n'
+        '    fi\n'
+        '    if [ -s /private/etc/kcpassword ]; then\n'
+        '        cur_auto=$("$PB" -c "Print :autoLoginUser" "$LW" 2>/dev/null || true)\n'
+        '        if [ -z "$cur_auto" ]; then\n'
+        '            target=$(/usr/bin/dscl . -list /Users UniqueID 2>/dev/null | /usr/bin/awk \'$2 == 501 { print $1; exit }\' || true)\n'
+        '            [ -n "$target" ] || target=unixnu\n'
+        '            "$PB" -c "Add :autoLoginUser string $target" "$LW" >/dev/null 2>&1 || \\\n'
+        '                "$PB" -c "Set :autoLoginUser $target" "$LW" >/dev/null 2>&1 || true\n'
+        '            lw_changed=1\n'
+        '        fi\n'
+        '    fi\n'
+        'fi\n'
+        'if [ "$lw_changed" = "1" ]; then\n'
+        '    /bin/chmod 0644 "$LW" >/dev/null 2>&1 || true\n'
+        '    changed=1\n'
+        'fi\n'
+        '/bin/mkdir -p /var/root/Library/Preferences >/dev/null 2>&1 || true\n'
+        'ua_targets="$UA $ROOT_UA"\n'
+        'for pb_dir in /System/Volumes/Preboot/*/Library/Preferences; do\n'
+        '    [ -d "$pb_dir" ] || continue\n'
+        '    ua_targets="$ua_targets $pb_dir/com.apple.universalaccess.plist"\n'
+        'done\n'
+        'for ua_plist in $ua_targets; do\n'
+        '    ua_dir=$(/usr/bin/dirname "$ua_plist")\n'
+        '    [ -d "$ua_dir" ] || continue\n'
+        '    ua_changed=0\n'
+        '    uavk=$("$PB" -c "Print :virtualKeyboardOnOff" "$ua_plist" 2>/dev/null || true)\n'
+        '    if [ "$uavk" != "true" ]; then\n'
+        '        "$PB" -c "Set :virtualKeyboardOnOff true" "$ua_plist" >/dev/null 2>&1 || \\\n'
+        '            "$PB" -c "Add :virtualKeyboardOnOff bool true" "$ua_plist" >/dev/null 2>&1 || true\n'
+        '        ua_changed=1\n'
+        '    fi\n'
+        '    uaact=$("$PB" -c "Print :AssistiveControlType" "$ua_plist" 2>/dev/null || true)\n'
+        '    if [ "$uaact" != "2" ]; then\n'
+        '        "$PB" -c "Set :AssistiveControlType 2" "$ua_plist" >/dev/null 2>&1 || \\\n'
+        '            "$PB" -c "Add :AssistiveControlType integer 2" "$ua_plist" >/dev/null 2>&1 || true\n'
+        '        ua_changed=1\n'
+        '    fi\n'
+        '    uadw=$("$PB" -c "Print :dwellEnabled" "$ua_plist" 2>/dev/null || true)\n'
+        '    if [ "$uadw" != "false" ]; then\n'
+        '        "$PB" -c "Set :dwellEnabled false" "$ua_plist" >/dev/null 2>&1 || \\\n'
+        '            "$PB" -c "Add :dwellEnabled bool false" "$ua_plist" >/dev/null 2>&1 || true\n'
+        '        ua_changed=1\n'
+        '    fi\n'
+        '    if [ "$ua_changed" = "1" ]; then\n'
+        '        /bin/chmod 0644 "$ua_plist" >/dev/null 2>&1 || true\n'
+        '        changed=1\n'
+        '    fi\n'
+        'done\n'
+        'for pb_lw in /System/Volumes/Preboot/*/Library/Preferences/com.apple.loginwindow.plist; do\n'
+        '    [ -f "$pb_lw" ] || continue\n'
+        '    if [ ! -f /private/var/db/.unixnu-autologin-disable ]; then\n'
+        '        pb_locked=$("$PB" -c "Print :autoLoginUserScreenLocked" "$pb_lw" 2>/dev/null || true)\n'
+        '        if [ "$pb_locked" = "true" ]; then\n'
+        '            "$PB" -c "Set :autoLoginUserScreenLocked false" "$pb_lw" >/dev/null 2>&1 || true\n'
+        '            changed=1\n'
+        '        fi\n'
+        '    fi\n'
+        'done\n'
+        'if [ "$changed" = "1" ]; then\n'
+        '    /usr/bin/killall -HUP cfprefsd >/dev/null 2>&1 || true\n'
+        'fi\n'
+        'exit 0'
+    )
+    return dict(
+        Label='org.unixnu.loginwindow-a11y',
+        RunAtLoad=True,
+        WatchPaths=['/Library/Preferences/com.apple.loginwindow.plist'],
+        ThrottleInterval=5,
+        ProgramArguments=['/bin/sh', '-c', command],
+    )
+
+
+def loginwindow_vk_agent_job():
+    """Launch Apple's built-in AssistiveControl virtual keyboard inside the LoginWindow GUI session.
+
+    LimitLoadToSessionType=LoginWindow ensures this agent runs ONLY while macOS is sitting at the
+    pre-login password screen (never inside the user's normal Aqua desktop). If the system stops at
+    LoginWindow, it ensures root's universalaccess preferences carry the exact macOS 27
+    UALoginWindowFeatureManager keys (virtualKeyboardOnOff=1, AssistiveControlType=2, dwellEnabled=0)
+    and starts com.apple.AssistiveControl in the LoginWindow launchd session so touch input works.
+    Opt out via /private/var/db/.unixnu-loginwindow-a11y-disable.
+    """
+    command = (
+        '[ -f /private/var/db/.unixnu-loginwindow-a11y-disable ] && exit 0\n'
+        '/bin/mkdir -p /var/root/Library/Preferences >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write /var/root/Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool true >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write /var/root/Library/Preferences/com.apple.universalaccess AssistiveControlType -int 2 >/dev/null 2>&1 || true\n'
+        '/usr/bin/defaults write /var/root/Library/Preferences/com.apple.universalaccess dwellEnabled -bool false >/dev/null 2>&1 || true\n'
+        '/usr/bin/killall -HUP cfprefsd >/dev/null 2>&1 || true\n'
+        '/bin/sleep 2\n'
+        'console_owner=$(/usr/bin/stat -f "%Su" /dev/console 2>/dev/null || true)\n'
+        '[ "$console_owner" = "root" ] || exit 0\n'
+        '/bin/launchctl kickstart loginwindow/com.apple.universalaccessd >/dev/null 2>&1 || \\\n'
+        '    /bin/launchctl start com.apple.universalaccessd >/dev/null 2>&1 || true\n'
+        '/bin/sleep 1\n'
+        'if ! /usr/bin/pgrep -x "Assistive Control" >/dev/null 2>&1; then\n'
+        '    /bin/launchctl kickstart loginwindow/com.apple.AssistiveControl >/dev/null 2>&1 || \\\n'
+        '        /bin/launchctl start com.apple.AssistiveControl >/dev/null 2>&1 || true\n'
+        'fi\n'
+        'exit 0'
+    )
+    return dict(
+        Label='org.unixnu.loginwindow-vk',
+        RunAtLoad=True,
+        LimitLoadToSessionType=['LoginWindow'],
+        ProgramArguments=['/bin/sh', '-c', command],
+    )
+
+
 def clock_defaults_job():
     """Set Asia/Shanghai timezone and domestic NTP defaults on first boot and sync clock at boot.
 
@@ -485,19 +681,28 @@ def ui_defaults_job():
         '[ -f /private/var/db/.unixnu-ui-defaults-disable ] && exit 0\n'
         '[ -n "${HOME:-}" ] || exit 0\n'
         'STAMP="$HOME/Library/Preferences/.unixnu-ui-defaults-v1"\n'
-        '[ -f "$STAMP" ] && exit 0\n'
-        '/bin/mkdir -p "$HOME/Library/Preferences" >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.universalaccess reduceTransparency -bool true >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.universalaccess reduceMotion -bool true >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -int 1 >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.Accessibility ReduceMotionEnabled -int 1 >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.dock launchanim -bool false >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.dock expose-animation-duration -float 0.1 >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.dock mineffect -string scale >/dev/null 2>&1 || true\n'
-        '/usr/bin/defaults write com.apple.Safari AutoOpenSafeDownloads -bool false >/dev/null 2>&1 || true\n'
-        '/usr/bin/touch "$STAMP" >/dev/null 2>&1 || true\n'
-        '/usr/bin/killall Dock >/dev/null 2>&1 || true\n'
+        '[ -f "$STAMP" ] || {\n'
+        '    /bin/mkdir -p "$HOME/Library/Preferences" >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.universalaccess reduceTransparency -bool true >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.universalaccess reduceMotion -bool true >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -int 1 >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.Accessibility ReduceMotionEnabled -int 1 >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.dock launchanim -bool false >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.dock expose-animation-duration -float 0.1 >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.dock mineffect -string scale >/dev/null 2>&1 || true\n'
+        '    /usr/bin/defaults write com.apple.Safari AutoOpenSafeDownloads -bool false >/dev/null 2>&1 || true\n'
+        '    /usr/bin/touch "$STAMP" >/dev/null 2>&1 || true\n'
+        '    /usr/bin/killall Dock >/dev/null 2>&1 || true\n'
+        '}\n'
+        'if [ ! -f /private/var/db/.unixnu-screenlock-disable ]; then\n'
+        '    SL_STAMP="$HOME/Library/Preferences/.unixnu-screenlock-defaults-v1"\n'
+        '    if [ ! -f "$SL_STAMP" ]; then\n'
+        '        /usr/bin/defaults write com.apple.screensaver askForPassword -int 0 >/dev/null 2>&1 || true\n'
+        '        /usr/bin/defaults write com.apple.screensaver askForPasswordDelay -int 0 >/dev/null 2>&1 || true\n'
+        '        /usr/bin/touch "$SL_STAMP" >/dev/null 2>&1 || true\n'
+        '    fi\n'
+        'fi\n'
         'exit 0'
     )
     return dict(Label='org.unixnu.ui-defaults', RunAtLoad=True, LimitLoadToSessionType='Aqua',
@@ -889,6 +1094,8 @@ def main():
                 plistlib.dumps(securetoken_disable_job(), fmt=plistlib.FMT_XML))
             (jobs / 'org.unixnu.remote-desktop-dir.plist').write_bytes(
                 plistlib.dumps(remote_desktop_dir_job(), fmt=plistlib.FMT_XML))
+            (jobs / 'org.unixnu.loginwindow-a11y.plist').write_bytes(
+                plistlib.dumps(loginwindow_a11y_job(), fmt=plistlib.FMT_XML))
             if request.get('clock_defaults', True):
                 (jobs / 'org.unixnu.clock-defaults.plist').write_bytes(
                     plistlib.dumps(clock_defaults_job(), fmt=plistlib.FMT_XML))
@@ -899,12 +1106,14 @@ def main():
                 (jobs / 'org.unixnu.spotlight-off.plist').write_bytes(
                     plistlib.dumps(spotlight_off_job(), fmt=plistlib.FMT_XML))
             directories = ['Library/LaunchDaemons', jobs]
+            agents = work / 'desktop-agents'
+            agents.mkdir()
+            (agents / 'org.unixnu.loginwindow-vk.plist').write_bytes(
+                plistlib.dumps(loginwindow_vk_agent_job(), fmt=plistlib.FMT_XML))
             if request.get('ui_defaults', True):
-                agents = work / 'desktop-agents'
-                agents.mkdir()
                 (agents / 'org.unixnu.ui-defaults.plist').write_bytes(
                     plistlib.dumps(ui_defaults_job(), fmt=plistlib.FMT_XML))
-                directories += ['Library/LaunchAgents', agents]
+            directories += ['Library/LaunchAgents', agents]
             manual = work / 'desktop-share'
             manual.mkdir()
             (manual / 'manual-session').write_text('0\n' if test_scripts else '1\n')
