@@ -180,6 +180,11 @@
     "title_zh": "dada"
   },
   {
+    "name": "models/dada-ios27",
+    "title": "dada-ios27",
+    "title_zh": "dada-ios27"
+  },
+  {
     "name": "models/dada2",
     "title": "dada2",
     "title_zh": "dada2"
@@ -418,6 +423,11 @@
     "name": "models/iceland",
     "title": "iceland",
     "title_zh": "iceland"
+  },
+  {
+    "name": "models/infiniti",
+    "title": "infiniti",
+    "title_zh": "infiniti"
   },
   {
     "name": "models/instantnoodle",
