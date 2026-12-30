@@ -16,6 +16,7 @@ Browse device documentation and porting records from each repository.
 | [Arlong8823/UniXNU-sheng](https://github.com/Arlong8823/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(Arlong8823\)](/devices/sheng-arlong8823) | Porting record | SM8550 |
 | [Ason-74/UniXNU-sheng](https://github.com/Ason-74/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(Ason-74\)](/devices/sheng-ason-74) | Porting record | SM8550 |
 | [bai805/UniXNU-sheng](https://github.com/bai805/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(bai805\)](/devices/sheng-bai805) | Porting record | SM8550 |
+| [Bingjiling-123/UniXNU-sheng](https://github.com/Bingjiling-123/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(Bingjiling-123\)](/devices/sheng-bingjiling-123) | Porting record | SM8550 |
 | [chenjin1494/UniXNU-sheng](https://github.com/chenjin1494/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(chenjin1494\)](/devices/sheng-chenjin1494) | Porting record | SM8550 |
 | [chrndianjidakai-collab/UniXNU-sheng](https://github.com/chrndianjidakai-collab/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(chrndianjidakai-collab\)](/devices/sheng-chrndianjidakai-collab) | Porting record | SM8550 |
 | [daniel-lili/UniXNU-sheng](https://github.com/daniel-lili/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(daniel-lili\)](/devices/sheng-daniel-lili) | Porting record | SM8550 |
@@ -55,6 +56,7 @@ Browse device documentation and porting records from each repository.
 | [SunnyHui47/UniXNU-sheng](https://github.com/SunnyHui47/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(SunnyHui47\)](/devices/sheng-sunnyhui47) | Porting record | SM8550 |
 | [TheArchitectEngineer/UniXNU-sheng](https://github.com/TheArchitectEngineer/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(TheArchitectEngineer\)](/devices/sheng-thearchitectengineer) | Porting record | SM8550 |
 | [tkings4chan/UniXNU-sheng](https://github.com/tkings4chan/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(tkings4chan\)](/devices/sheng-tkings4chan) | Porting record | SM8550 |
+| [trfyz7cb6z-cpu/unixnu-sheng-build](https://github.com/trfyz7cb6z-cpu/unixnu-sheng-build) | [Xiaomi Pad 6S Pro \(trfyz7cb6z-cpu\)](/devices/sheng-trfyz7cb6z-cpu) | Porting record | SM8550 |
 | [v1-727/UniXNU-sheng](https://github.com/v1-727/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(v1-727\)](/devices/sheng-v1-727) | Porting record | SM8550 |
 | [vanzhang13/UniXNU-sheng](https://github.com/vanzhang13/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(vanzhang13\)](/devices/sheng-vanzhang13) | Porting record | SM8550 |
 | [vanzhang329/UniXNU-sheng](https://github.com/vanzhang329/UniXNU-sheng) | [Xiaomi Pad 6S Pro \(vanzhang329\)](/devices/sheng-vanzhang329) | Porting record | SM8550 |
